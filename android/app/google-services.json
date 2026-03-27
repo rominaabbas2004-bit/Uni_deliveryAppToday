@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "804681039480",
+    "project_id": "uni-delivery-c5725",
+    "storage_bucket": "uni-delivery-c5725.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:804681039480:android:ed723f6c83e6dd34a8378d",
+        "android_client_info": {
+          "package_name": "com.example.grad_project"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCobxb_H6feTGMam4mMPKhthJeTWjXIXE0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
