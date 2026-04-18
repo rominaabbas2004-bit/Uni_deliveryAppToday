@@ -55,7 +55,8 @@ class _MealsScreenState extends State<MealsScreen> {
 
           List<String> categories = allDocs
               .map((doc) => (doc.data() as Map<String, dynamic>)['category']?.toString() ?? 'Other')
-              .toSet().toList();
+              .toSet()
+              .toList();
 
           return ListView.builder(
             physics: const BouncingScrollPhysics(),
@@ -90,6 +91,67 @@ class _MealsScreenState extends State<MealsScreen> {
     );
   }
 
+  void _processCartAddition(Map<String, dynamic> item) {
+    if (CartManager.isCompatible(item)) {
+      CartManager.addToCart(item);
+      _showSuccessSnackBar(item['itemName']);
+    } else {
+      _showNewCartDialog(item);
+    }
+  }
+
+  // تعديل الـ Dialog ليكون متوافقاً مع اللغة الإنجليزية (يسار)
+  void _showNewCartDialog(Map<String, dynamic> newItem) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+            "New Cart?",
+            textAlign: TextAlign.left, // محاذاة لليسار
+            style: TextStyle(fontWeight: FontWeight.bold)
+        ),
+        content: const Text(
+          "You have items from another restaurant in your cart. Would you like to clear the cart and start a new order for this restaurant?",
+          textAlign: TextAlign.left, // محاذاة لليسار
+        ),
+        actions: [
+          // زر الإلغاء على اليسار في التصميم الأجنبي
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF343485),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () {
+              CartManager.clearCart();
+              CartManager.addToCart(newItem);
+              Navigator.pop(context);
+              _showSuccessSnackBar(newItem['itemName']);
+            },
+            child: const Text("Yes, New Cart", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSuccessSnackBar(String name) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text("Added $name to cart!"),
+        backgroundColor: const Color(0xFF343485),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 1),
+      ),
+    );
+  }
+
   Widget _buildMealCard(List<DocumentSnapshot> variations) {
     var firstData = variations.first.data() as Map<String, dynamic>;
     String name = firstData['itemName'] ?? firstData['name'] ?? "Unknown";
@@ -112,96 +174,90 @@ class _MealsScreenState extends State<MealsScreen> {
       List extras = selectedData['extras'] != null ? List.from(selectedData['extras']) : [];
       List removables = selectedData['removables'] != null ? List.from(selectedData['removables']) : [];
 
+      double basePrice = 0.0;
+      if (selectedData['price'] != null) {
+        basePrice = double.tryParse(selectedData['price'].toString()) ?? 0.0;
+      }
+
+      Map<String, dynamic> itemToAdd = {
+        ...Map<String, dynamic>.from(selectedData),
+        'cafeteriaName': widget.cafeteriaName,
+        'itemName': name,
+        'quantity': 1,
+        'totalPrice': basePrice,
+        'customExtras': [],
+        'customRemovals': [],
+      };
+
       if (extras.isEmpty && removables.isEmpty) {
-        CartManager.addToCart(selectedData);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Added $name ${hasValidSizes ? '($currentSelectedSize)' : ''} to cart!"),
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: const Color(0xFF343485),
-          ),
-        );
+        _processCartAddition(itemToAdd);
       } else {
-        _showCustomizationSheet(selectedData);
+        _showCustomizationSheet(itemToAdd);
       }
     }
 
-    return InkWell(
-      onTap: handleAddAction,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 15, offset: const Offset(0, 4))],
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 15, offset: const Offset(0, 4))],
+      ),
+      child: Column(
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsets.all(12),
+            onTap: handleAddAction,
+            leading: ClipRRect(
               borderRadius: BorderRadius.circular(15),
               child: (image != "" && !image.contains('blob:'))
-                  ? Image.network(image, width: 90, height: 90, fit: BoxFit.cover,
+                  ? Image.network(image, width: 70, height: 70, fit: BoxFit.cover,
                   errorBuilder: (context, error, stackTrace) => _buildPlaceholder())
                   : _buildPlaceholder(),
             ),
-            const SizedBox(width: 15),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text("${selectedData['price'] ?? 0} JD",
+                style: const TextStyle(color: Color(0xFF4A90E2), fontWeight: FontWeight.w800, fontSize: 16)),
+            trailing: IconButton(
+              icon: const Icon(Icons.add_circle_rounded, color: Color(0xFF343485), size: 38),
+              onPressed: handleAddAction,
+            ),
+          ),
+          if (hasValidSizes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12, left: 12, right: 12),
+              child: Row(
                 children: [
-                  Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1A1A1A))),
-
-                  if (hasValidSizes) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: variations.map((doc) {
-                        String s = (doc.data() as Map<String, dynamic>)['size'] ?? "";
-                        if (s.isEmpty) return const SizedBox.shrink();
-                        bool isSelected = currentSelectedSize == s;
-
-                        return InkWell(
-                          onTap: () => setState(() => selectedSizes[name] = s),
-                          borderRadius: BorderRadius.circular(10),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isSelected ? const Color(0xFF343485) : const Color(0xFFF0F0F0),
-                              borderRadius: BorderRadius.circular(10),
+                  const Text("Size: ", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: variations.map((doc) {
+                          String s = (doc.data() as Map<String, dynamic>)['size'] ?? "";
+                          if (s.isEmpty) return const SizedBox.shrink();
+                          bool isSelected = currentSelectedSize == s;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(s),
+                              selected: isSelected,
+                              onSelected: (val) {
+                                if (val) setState(() => selectedSizes[name] = s);
+                              },
+                              selectedColor: const Color(0xFF343485),
+                              labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.black, fontSize: 11),
                             ),
-                            child: Text(
-                              s,
-                              style: TextStyle(
-                                color: isSelected ? Colors.white : Colors.black87,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
+                          );
+                        }).toList(),
+                      ),
                     ),
-                  ],
-
-                  const SizedBox(height: 10),
-                  Text(
-                    "${selectedData['price']} JD",
-                    style: const TextStyle(color: Color(0xFF4A90E2), fontWeight: FontWeight.w800, fontSize: 16),
                   ),
                 ],
               ),
             ),
-
-            IconButton(
-              onPressed: handleAddAction,
-              icon: const Icon(Icons.add_circle_rounded, color: Color(0xFF343485), size: 35),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -210,143 +266,112 @@ class _MealsScreenState extends State<MealsScreen> {
     List extrasFromDB = mealData['extras'] ?? [];
     List removablesFromDB = mealData['removables'] ?? [];
 
-    // جلب الوصف من البيانات
-    String description = mealData['description'] ?? "";
+    double basePrice = 0.0;
+    if (mealData['price'] != null) {
+      basePrice = double.tryParse(mealData['price'].toString()) ?? 0.0;
+    }
 
     List<Map<String, dynamic>> selectedExtras = [];
     List<String> selectedRemovals = [];
-    double totalPrice = double.tryParse(mealData['price'].toString()) ?? 0.0;
+    double totalPrice = basePrice;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              padding: const EdgeInsets.all(20),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-              ),
-              height: MediaQuery.of(context).size.height * 0.75,
-              child: Column(
-                children: [
-                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
-                  const SizedBox(height: 15),
-                  Text(mealData['itemName'] ?? "Customize", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-
-                  // عرض الوصف هنا
-                  if (description.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        description,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.grey[600],
-                          fontStyle: FontStyle.italic,
-                          height: 1.4,
-                        ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => Container(
+          padding: const EdgeInsets.all(20),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+          ),
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, // ضمان محاذاة العناصر لليسار
+            children: [
+              Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10)))),
+              const SizedBox(height: 15),
+              Text(mealData['itemName'] ?? "Customize", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              const Divider(),
+              Expanded(
+                child: ListView(
+                  children: [
+                    if (extrasFromDB.isNotEmpty) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Text("Add Extras", style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF343485))),
                       ),
-                    ),
+                      ...extrasFromDB.map((extra) {
+                        bool isSelected = selectedExtras.any((e) => e['name'] == extra['name']);
+                        return CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading, // وضع المربع على اليسار
+                          title: Text(extra['name'] ?? "Extra"),
+                          secondary: Text("+${extra['price'] ?? 0} JD"),
+                          value: isSelected,
+                          activeColor: const Color(0xFF343485),
+                          onChanged: (val) => setModalState(() {
+                            double extraPrice = 0.0;
+                            if (extra['price'] != null) {
+                              extraPrice = double.tryParse(extra['price'].toString()) ?? 0.0;
+                            }
+
+                            if (val!) {
+                              selectedExtras.add(extra);
+                              totalPrice += extraPrice;
+                            } else {
+                              selectedExtras.removeWhere((e) => e['name'] == extra['name']);
+                              totalPrice -= extraPrice;
+                            }
+                          }),
+                        );
+                      }),
+                    ],
+                    if (removablesFromDB.isNotEmpty) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Text("Remove", style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF343485))),
+                      ),
+                      ...removablesFromDB.map((item) => CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading, // وضع المربع على اليسار
+                        title: Text("Without $item"),
+                        value: selectedRemovals.contains(item),
+                        activeColor: Colors.redAccent,
+                        onChanged: (val) => setModalState(() {
+                          val! ? selectedRemovals.add(item) : selectedRemovals.remove(item);
+                        }),
+                      )),
+                    ],
                   ],
-
-                  const SizedBox(height: 10),
-                  const Divider(),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        if (extrasFromDB.isNotEmpty) ...[
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 10),
-                            child: Text("Add Extras", style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF343485))),
-                          ),
-                          ...extrasFromDB.map((extra) {
-                            bool isChecked = selectedExtras.any((e) => e['name'] == extra['name']);
-                            return CheckboxListTile(
-                              title: Text(extra['name']),
-                              secondary: (extra['price'] != null && extra['price'] != 0)
-                                  ? Text("+${extra['price']} JD",
-                                  style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold))
-                                  : null,
-                              value: isChecked,
-                              activeColor: const Color(0xFF343485),
-                              onChanged: (val) {
-                                setModalState(() {
-                                  if (val!) {
-                                    selectedExtras.add(extra);
-                                    totalPrice += (extra['price'] is num ? extra['price'] : double.parse(extra['price'].toString()));
-                                  } else {
-                                    selectedExtras.removeWhere((e) => e['name'] == extra['name']);
-                                    totalPrice -= (extra['price'] is num ? extra['price'] : double.parse(extra['price'].toString()));
-                                  }
-                                });
-                              },
-                            );
-                          }).toList(),
-                          const SizedBox(height: 20),
-                        ],
-
-                        if (removablesFromDB.isNotEmpty) ...[
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 10),
-                            child: Text("Remove Ingredients", style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF343485))),
-                          ),
-                          ...removablesFromDB.map((item) {
-                            bool isChecked = selectedRemovals.contains(item);
-                            return CheckboxListTile(
-                              title: Text("Without $item"),
-                              value: isChecked,
-                              activeColor: Colors.redAccent,
-                              onChanged: (val) {
-                                setModalState(() {
-                                  val! ? selectedRemovals.add(item) : selectedRemovals.remove(item);
-                                });
-                              },
-                            );
-                          }).toList(),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 10),
-                  ElevatedButton(
-                    onPressed: () {
-                      Map<String, dynamic> finalOrder = Map.from(mealData);
-                      finalOrder['totalPrice'] = totalPrice;
-                      finalOrder['customExtras'] = selectedExtras;
-                      finalOrder['customRemovals'] = selectedRemovals;
-
-                      CartManager.addToCart(finalOrder);
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Added to cart with preferences!"), behavior: SnackBarBehavior.floating));
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF343485),
-                      minimumSize: const Size(double.infinity, 55),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-                    ),
-                    child: Text("Confirm & Add (${totalPrice.toStringAsFixed(2)} JD)", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  ),
-                ],
+                ),
               ),
-            );
-          },
-        );
-      },
+              ElevatedButton(
+                onPressed: () {
+                  mealData['totalPrice'] = totalPrice;
+                  mealData['customExtras'] = selectedExtras;
+                  mealData['customRemovals'] = selectedRemovals;
+
+                  Navigator.pop(context);
+                  _processCartAddition(mealData);
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF343485),
+                  minimumSize: const Size(double.infinity, 55),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                ),
+                child: Text("Add to Cart (${totalPrice.toStringAsFixed(2)} JD)",
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
   Widget _buildPlaceholder() {
-    return Container(
-      width: 90, height: 90,
-      decoration: BoxDecoration(color: Colors.blue[50], borderRadius: BorderRadius.circular(15)),
-      child: const Icon(Icons.fastfood_rounded, color: Colors.blue, size: 35),
-    );
+    return Container(width: 70, height: 70, color: Colors.blue[50], child: const Icon(Icons.fastfood, color: Colors.blue));
   }
 }

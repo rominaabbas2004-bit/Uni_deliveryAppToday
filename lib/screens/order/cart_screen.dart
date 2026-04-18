@@ -12,6 +12,7 @@ class CartScreen extends StatefulWidget {
 
 class _CartScreenState extends State<CartScreen> {
   final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _noteController = TextEditingController(); // متحكم الملاحظات
   String? _selectedBuilding;
 
   final List<String> _uniBuildings = [
@@ -35,9 +36,7 @@ class _CartScreenState extends State<CartScreen> {
 
   List<Map<String, dynamic>> get cartItems => CartManager.selectedItems;
 
-  // --- 🛠️ تعديل: حساب المجموع بناءً على السعر النهائي (بالإضافات) ---
   double get subtotal => cartItems.fold(0.0, (sum, item) {
-    // نستخدم totalPrice إذا وجد (الذي يحتوي على الإضافات)، وإلا نستخدم السعر العادي
     double itemPrice = double.tryParse((item['totalPrice'] ?? item['price']).toString()) ?? 0.0;
     int quantity = int.tryParse(item['quantity'].toString()) ?? 1;
     return sum + (itemPrice * quantity);
@@ -48,14 +47,20 @@ class _CartScreenState extends State<CartScreen> {
   Future<void> placeOrder() async {
     final user = FirebaseAuth.instance.currentUser;
 
-    if (_selectedBuilding == null || _phoneController.text.isEmpty) {
+    if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please select a building and enter your phone number")),
+        const SnackBar(content: Text("Please login first"), backgroundColor: Colors.red),
       );
       return;
     }
 
-    if (user == null || cartItems.isEmpty) return;
+    if (cartItems.isEmpty) return;
+    if (_selectedBuilding == null || _phoneController.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please complete delivery info"), backgroundColor: Colors.orange),
+      );
+      return;
+    }
 
     try {
       showDialog(
@@ -69,24 +74,24 @@ class _CartScreenState extends State<CartScreen> {
         'totalPrice': (subtotal + deliveryFee),
         'items': cartItems.map((item) => {
           'name': item['itemName'] ?? item['name'],
-          'price': item['totalPrice'] ?? item['price'], // حفظ السعر النهائي في الطلب
+          'price': item['totalPrice'] ?? item['price'],
           'image': item['image'] ?? "",
           'quantity': item['quantity'],
-          'extras': item['customExtras'] ?? [], // حفظ الإضافات المختارة
-          'removals': item['customRemovals'] ?? [], // حفظ المحذوفات
+          'cafeteriaName': item['cafeteriaName'] ?? "",
+          'extras': item['customExtras'] ?? [],
+          'removals': item['customRemovals'] ?? [],
         }).toList(),
         'status': 'Pending',
         'location': _selectedBuilding,
         'userPhone': _phoneController.text,
+        'orderNote': _noteController.text.trim(), // إضافة الملاحظة هنا
         'orderDate': FieldValue.serverTimestamp(),
         'runnerId': '',
       });
 
       if (mounted) Navigator.pop(context);
 
-      setState(() {
-        CartManager.selectedItems.clear();
-      });
+      CartManager.selectedItemsNotifier.value = [];
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -105,14 +110,14 @@ class _CartScreenState extends State<CartScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
+        title: const Text("My Cart", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
         elevation: 0,
+        centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black, size: 20),
+          icon: const Icon(Icons.arrow_back_ios, color: Colors.black),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text("My Cart", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        centerTitle: true,
       ),
       body: Column(
         children: [
@@ -129,7 +134,11 @@ class _CartScreenState extends State<CartScreen> {
                 _buildDropdownField(),
                 const SizedBox(height: 15),
                 _buildPhoneField(),
-                const SizedBox(height: 20),
+                const SizedBox(height: 25),
+                const Text("Order Notes", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 15),
+                _buildNoteField(), // حقل الملاحظات
+                const SizedBox(height: 30),
               ],
             ),
           ),
@@ -139,7 +148,6 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
-  // --- 🛠️ تعديل: عرض تفاصيل الإضافات والسعر النهائي داخل الكرت ---
   Widget _buildCartItem(int index) {
     var item = cartItems[index];
     double displayPrice = double.tryParse((item['totalPrice'] ?? item['price']).toString()) ?? 0.0;
@@ -155,43 +163,72 @@ class _CartScreenState extends State<CartScreen> {
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.restaurant_menu, color: Color(0xFF343485), size: 30),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: (item['image'] != null && item['image'] != "")
+                ? Image.network(
+              item['image'],
+              width: 70,
+              height: 70,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => _buildPlaceholder(),
+            )
+                : _buildPlaceholder(),
+          ),
           const SizedBox(width: 15),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item['itemName'] ?? item['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-
-                // عرض الإضافات إن وجدت
+                Text(
+                  item['itemName'] ?? item['name'],
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                Text(
+                  item['cafeteriaName'] ?? "Cafeteria",
+                  style: TextStyle(color: Colors.blue[700], fontSize: 12, fontWeight: FontWeight.w600),
+                ),
                 if (extras.isNotEmpty)
                   Text("Extras: ${extras.map((e) => e['name']).join(', ')}",
-                      style: const TextStyle(fontSize: 12, color: Colors.grey)),
-
-                // عرض المحذوفات إن وجدت
+                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (removals.isNotEmpty)
                   Text("Without: ${removals.join(', ')}",
-                      style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
-
+                      style: const TextStyle(fontSize: 11, color: Colors.redAccent)),
                 const SizedBox(height: 5),
                 Text("${displayPrice.toStringAsFixed(2)} JD",
                     style: const TextStyle(color: Color(0xFF4A90E2), fontWeight: FontWeight.bold)),
               ],
             ),
           ),
-          Text("x${item['quantity']}", style: const TextStyle(fontWeight: FontWeight.bold)),
-          IconButton(
-            icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-            onPressed: () => setState(() => cartItems.removeAt(index)),
-          )
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.remove_circle_outline, color: Colors.red, size: 24),
+                onPressed: () => setState(() => CartManager.removeFromCart(index)),
+              ),
+              Text("${item['quantity']}",
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              IconButton(
+                icon: const Icon(Icons.add_circle_outline, color: Colors.green, size: 24),
+                onPressed: () => setState(() => CartManager.incrementQuantity(index)),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  // باقي الودجت (Dropdown, Phone field, Summary) تبقى كما هي مع استخدام الـ subtotal الجديد
+  Widget _buildPlaceholder() {
+    return Container(
+      width: 70,
+      height: 70,
+      color: Colors.blue[50],
+      child: const Icon(Icons.restaurant, color: Color(0xFF343485)),
+    );
+  }
+
   Widget _buildDropdownField() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -233,6 +270,28 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
+  // ويدجت حقل الملاحظات الجديد
+  Widget _buildNoteField() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
+      ),
+      child: TextField(
+        controller: _noteController,
+        maxLines: 3, // يسمح بكتابة ملاحظات طويلة
+        decoration: const InputDecoration(
+          hintText: "Any special instructions or notes?",
+          hintStyle: TextStyle(fontSize: 14, color: Colors.grey),
+          border: InputBorder.none,
+          icon: Icon(Icons.note_alt_outlined, color: Color(0xFF343485)),
+        ),
+      ),
+    );
+  }
+
   Widget _buildOrderSummary() {
     return Container(
       padding: const EdgeInsets.all(24),
@@ -244,10 +303,10 @@ class _CartScreenState extends State<CartScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildRow("Subtotal", "${subtotal.toStringAsFixed(2)} JD"),
-          _buildRow("Delivery Fee", "${deliveryFee.toStringAsFixed(2)} JD"),
+          _buildSummaryRow("Subtotal", "${subtotal.toStringAsFixed(2)} JD"),
+          _buildSummaryRow("Delivery Fee", "${deliveryFee.toStringAsFixed(2)} JD"),
           const Divider(),
-          _buildRow("Total Amount", "${(subtotal + deliveryFee).toStringAsFixed(2)} JD", isTotal: true),
+          _buildSummaryRow("Total Amount", "${(subtotal + deliveryFee).toStringAsFixed(2)} JD", isTotal: true),
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
@@ -258,7 +317,8 @@ class _CartScreenState extends State<CartScreen> {
                 backgroundColor: const Color(0xFF343485),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
               ),
-              child: const Text("Confirm Order", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+              child: const Text("Confirm Order",
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
             ),
           ),
         ],
@@ -266,7 +326,7 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
-  Widget _buildRow(String label, String value, {bool isTotal = false}) {
+  Widget _buildSummaryRow(String label, String value, {bool isTotal = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
