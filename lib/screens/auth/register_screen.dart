@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -17,20 +18,44 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   void registerUser() async {
     try {
-      await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      // 1. إنشاء الحساب في Firebase Authentication
+      UserCredential userCredential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Account Created ✅")),
-      );
+      // الحصول على الـ UID الفريد للمستخدم الجديد
+      String uid = userCredential.user!.uid;
 
-      Navigator.pop(context);
+      // 2. 🔥 حفظ بيانات المستخدم في Firestore باستخدام الـ UID كعنوان للوثيقة
+      // ملاحظة: تأكدي أن selectedRole قيمتها إما "Student" أو "Runner" (نفس الأحرف بالضبط)
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'uid': uid,
+        'fullName': nameController.text.trim(),
+        'email': emailController.text.trim(),
+        'role': selectedRole, // القيمة المختارة من الـ Dropdown
+        'createdAt': FieldValue.serverTimestamp(), // توقيت السيرفر أدق
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Account Created Successfully! ✅")),
+        );
+
+        // 3. التوجيه التلقائي بعد التسجيل (بدل pop يفضل نقله للشاشة المخصصة)
+        if (selectedRole == "Student") {
+          Navigator.pushReplacementNamed(context, '/studentHome');
+        } else {
+          Navigator.pushReplacementNamed(context, '/runnerHome');
+        }
+      }
+
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e")),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Registration Failed: ${e.toString()}")),
+        );
+      }
     }
   }
 
@@ -73,7 +98,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 15),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: const BorderSide(color: Colors.blue), // 👈 الأزرق
+        borderSide: const BorderSide(color: Colors.blue),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
@@ -97,7 +122,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               // 🔵 Logo
               const CircleAvatar(
                 radius: 35,
-                backgroundImage: AssetImage('assets/logo.png'),
+                backgroundImage: AssetImage('lib/Images/Assets/Logo.jpg'),
               ),
 
               const SizedBox(height: 15),
@@ -170,7 +195,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: registerUser,
+                  onPressed: () => registerUser(),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.blue,
                     shape: RoundedRectangleBorder(
