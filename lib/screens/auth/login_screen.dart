@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'register_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../home/student_home.dart';
-import '../runner/runner_home.dart';
-
+import 'role_selection_screen.dart';
+import '../../utils/app_themes.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,50 +14,67 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
+  bool _isLoading = false; // لمؤشر التحميل
 
   void loginUser() async {
+    // 1. تنظيف البيانات المدخلة من المسافات الزائدة
+    String email = emailController.text.trim();
+    String password = passwordController.text.trim();
+
+    if (email.isEmpty || password.isEmpty) {
+      _showSnackBar("Please fill in all fields ⚠️");
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
     try {
-      // 1. تسجيل الدخول باستخدام البريد وكلمة المرور
-      UserCredential userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: emailController.text.trim(),
-        password: passwordController.text.trim(),
+      // محاولة تسجيل الدخول
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: password,
       );
 
-      String uid = userCredential.user!.uid;
+      // إذا نجح الدخول، الـ AuthGate سيوجهك تلقائياً للهوم
 
-      // 2. جلب وثيقة المستخدم من Firestore لمعرفة الـ role
-      DocumentSnapshot userDoc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    } on FirebaseAuthException catch (e) {
+      String message = "Login Failed";
 
-      if (userDoc.exists) {
-        String role = userDoc.get('role');
-
-        // 3. التوجيه بناءً على الدور (Student أو Runner)
-        if (role == "Student") {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => const StudentHomeScreen()),
-          );
-        } else if (role == "Runner") {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => const RunnerHomeScreen()),
-          );
-        }
-
-        // إظهار رسالة ترحيب
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Welcome back as $role! ✅")),
-        );
+      // معالجة أكواد الأخطاء بدقة (تحديثات 2026)
+      if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
+        message = "Incorrect email or password. Please try again.";
+      } else if (e.code == 'wrong-password') {
+        message = "Wrong password. Please check your entries.";
+      } else if (e.code == 'invalid-email') {
+        message = "The email format is incorrect 📧";
+      } else if (e.code == 'network-request-failed') {
+        message = "Network error! Check your internet connection 🌐";
+      } else if (e.code == 'user-disabled') {
+        message = "This account has been disabled by the admin.";
+      } else if (e.code == 'too-many-requests') {
+        message = "Too many attempts. Please try again later.";
       } else {
-        // في حال لم يجد بيانات للمستخدم في Firestore
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("User data not found in database.")),
-        );
+        message = e.message ?? "An error occurred during login.";
       }
+
+      _showSnackBar(message);
     } catch (e) {
-      // إظهار الخطأ في حال فشل تسجيل الدخول (مثلاً كلمة مرور خاطئة)
+      _showSnackBar("Unexpected error: ${e.toString()}");
+    } finally {
+      // إغلاق مؤشر التحميل دائماً
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _showSnackBar(String message) {
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Login Failed: ${e.toString()}")),
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating, // يجعل السناك بار عائماً وأجمل
+          backgroundColor: Colors.redAccent.withOpacity(0.9), // لون أحمر للتنبيه
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
       );
     }
   }
@@ -67,7 +82,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Center(
         child: SingleChildScrollView(
           child: Padding(
@@ -76,8 +91,8 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 // 🔵 Logo
-                CircleAvatar(
-                  radius: 40,
+                const CircleAvatar(
+                  radius: 100,
                   backgroundImage: AssetImage('lib/Images/Assets/Logo.jpg'),
                 ),
 
@@ -85,82 +100,35 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 // 🔵 Title
                 const Text(
-                  "Welcome Back",
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  "Hey there!",
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
                 ),
 
                 const SizedBox(height: 5),
 
-                const Text(
-                  "Sign in to continue",
-                  style: TextStyle(color: Colors.grey),
-                ),
+                 Text("Log in or sign up to continue", style: TextStyle(fontSize: 16, color: Theme.of(context).brightness == Brightness.dark ? Colors.grey[400] : Colors.grey[600] )),
 
                 const SizedBox(height: 30),
 
-                // 🔵 Email Label
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text("Email"),
-                ),
-
-                const SizedBox(height: 8),
-
                 // 🔵 Email Field
-                TextField(
+                _label("Email"),
+                const SizedBox(height: 8),
+                _buildTextField(
                   controller: emailController,
-                  decoration: InputDecoration(
-                    hintText: "your.email@university.edu",
-                    filled: true,
-                    fillColor: Colors.grey[200],
-                    contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 15),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                      borderSide: const BorderSide(color: Colors.blue),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                      borderSide: const BorderSide(
-                          color: Colors.blue, width: 2), // 👈 أزرق أقوى
-                    ),
-                  ),
+                  hint: "your.email@university.edu",
+                  icon: Icons.email_outlined,
                 ),
 
                 const SizedBox(height: 20),
 
-                // 🔵 Password Label
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text("Password"),
-                ),
-
-                const SizedBox(height: 8),
-
                 // 🔵 Password Field
-                TextField(
+                _label("Password"),
+                const SizedBox(height: 8),
+                _buildTextField(
                   controller: passwordController,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    hintText: "Enter your password",
-                    filled: true,
-                    fillColor: Colors.grey[200],
-                    contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 15),
-                    suffixIcon: const Icon(Icons.visibility_outlined),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                      borderSide: const BorderSide(color: Colors.blue),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                      borderSide:
-                      const BorderSide(color: Colors.blue, width: 2),
-                    ),
-                  ),
+                  hint: "Enter your password",
+                  isPassword: true,
+                  icon: Icons.lock_outline,
                 ),
 
                 const SizedBox(height: 10),
@@ -169,11 +137,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () {},
-                    child: const Text(
-                      "Forgot Password?",
-                      style: TextStyle(color: Colors.blue),
-                    ),
+                    onPressed: () {
+                      // أضيفي منطق استعادة كلمة المرور لاحقاً هنا
+                    },
+                    child: Text("Forgot Password?", style: TextStyle(color: Theme.of(context).primaryColor,)),
                   ),
                 ),
 
@@ -182,41 +149,49 @@ class _LoginScreenState extends State<LoginScreen> {
                 // 🔵 Login Button
                 SizedBox(
                   width: double.infinity,
-                  height: 50,
+                  height: 55, // زيادة الطول قليلاً ليكون مريحاً أكثر
                   child: ElevatedButton(
-                    onPressed: loginUser,
+                    onPressed: _isLoading ? null : loginUser,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.blue,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
-                      ),
+                      backgroundColor: Theme.of(context).primaryColor, // ✅ سيأخذ الأزرق الفاتح الجديد
+                      foregroundColor: Colors.white, // ✅ لون النص
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                      elevation: 2,
                     ),
-                    child: const Text(
-                      "Sign In",
-                      style: TextStyle(fontSize: 16),
+                    child: _isLoading
+                        ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                        : const Text(
+                        "Sign In",
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)
                     ),
                   ),
-
                 ),
-                const SizedBox(height: 15),
 
+                const SizedBox(height: 20),
+
+                // 🔵 Sign Up Link
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text("Don't have an account? "),
+                    Text(
+                      "Don't have an account? ",
+                      style: TextStyle(color: Theme.of(context).textTheme.bodyLarge?.color),
+                    ),
                     GestureDetector(
                       onTap: () {
+                        // التوجه لشاشة اختيار الأدوار أولاً
                         Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => const RegisterScreen()),
+                          MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
                         );
                       },
-                      child: const Text(
+                      child:  Text(
                         "Sign Up",
-                        style: TextStyle(
-                          color: Colors.blue,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: TextStyle(color: Theme.of(context).primaryColor, fontWeight: FontWeight.bold),
                       ),
                     ),
                   ],
@@ -227,5 +202,49 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     );
+  }
+
+  Widget _label(String text) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Text(text, style: const TextStyle(fontWeight: FontWeight.w500)),
+    );
+  }
+
+  Widget _buildTextField({
+    required TextEditingController controller,
+    required String hint,
+    required IconData icon,
+    bool isPassword = false,
+  }) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+    return TextField(
+      controller: controller,
+      obscureText: isPassword,
+      style: TextStyle(color: isDark ? Colors.white : Colors.black), // لون النص داخل الحقل
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(color: isDark ? Colors.grey[500] : Colors.grey[600]),
+        prefixIcon: Icon(icon, color: Theme.of(context).primaryColor),
+        filled: true,
+        fillColor: isDark ? Colors.grey[900] : Colors.grey[200], // تغيير لون الحقل داخلياً
+        contentPadding: const EdgeInsets.symmetric(horizontal: 15),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: isDark ? Colors.grey[800]! : Colors.blue),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide(color: Theme.of(context).primaryColor, width: 2),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
   }
 }

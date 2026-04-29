@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'cart_data.dart';
+import '../../widgets/custom_app_bar.dart';
+import '../../utils/app_themes.dart';
 
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
@@ -12,7 +14,7 @@ class CartScreen extends StatefulWidget {
 
 class _CartScreenState extends State<CartScreen> {
   final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _noteController = TextEditingController(); // متحكم الملاحظات
+  final TextEditingController _noteController = TextEditingController();
   String? _selectedBuilding;
 
   final List<String> _uniBuildings = [
@@ -23,7 +25,7 @@ class _CartScreenState extends State<CartScreen> {
     "Engineering Building CH",
     "Engineering Building N",
     "Engineering Building G",
-    "البحيرة",
+    "University Lake - البحيرة",
     "Main Library",
     "Admission & Registration",
     "Medical Building PH",
@@ -31,8 +33,56 @@ class _CartScreenState extends State<CartScreen> {
     "Medical Building D",
     "Medical Building N",
     "Medical Building M",
-    "مجمع القاعات التدريسية ( المول )"
+    "The Mall – Lecture Halls"
   ];
+
+  // دالة إرسال الإشعار التلقائية
+  Future<void> sendNotification({
+    required String userId,
+    required String title,
+    required String body,
+    String type = 'info',
+  }) async {
+    await FirebaseFirestore.instance.collection('notifications').add({
+      'userId': userId,
+      'title': title,
+      'body': body,
+      'type': type,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserPreferences();
+  }
+
+  Future<void> _loadUserPreferences() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      final userDoc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      if (userDoc.exists) {
+        if (mounted) {
+          setState(() {
+            String? favBuilding = userDoc.data()?['favoriteBuilding'];
+            if (_uniBuildings.contains(favBuilding)) {
+              _selectedBuilding = favBuilding;
+            }
+
+            String? userPhone = userDoc.data()?['phone'];
+            if (userPhone != null && userPhone.isNotEmpty) {
+              if (userPhone.startsWith('+962')) {
+                _phoneController.text = userPhone.replaceFirst('+962', '');
+              } else {
+                _phoneController.text = userPhone;
+              }
+            }
+          });
+        }
+      }
+    }
+  }
 
   List<Map<String, dynamic>> get cartItems => CartManager.selectedItems;
 
@@ -47,18 +97,21 @@ class _CartScreenState extends State<CartScreen> {
   Future<void> placeOrder() async {
     final user = FirebaseAuth.instance.currentUser;
 
+    // 1. التحقق من تسجيل الدخول
     if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please login first"), backgroundColor: Colors.red),
-      );
+      _showMsg("Please login first", Colors.red);
       return;
     }
 
-    if (cartItems.isEmpty) return;
-    if (_selectedBuilding == null || _phoneController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please complete delivery info"), backgroundColor: Colors.orange),
-      );
+    // 2. التحقق من وجود عناصر في السلة
+    if (cartItems.isEmpty) {
+      _showMsg("Your cart is empty", Colors.orange);
+      return;
+    }
+
+    // 3. التحقق من اكتمال معلومات التوصيل
+    if (_selectedBuilding == null || _phoneController.text.trim().isEmpty) {
+      _showMsg("Please complete delivery info", Colors.orange);
       return;
     }
 
@@ -69,6 +122,7 @@ class _CartScreenState extends State<CartScreen> {
         builder: (context) => const Center(child: CircularProgressIndicator()),
       );
 
+      // 4. إضافة الطلب إلى قاعدة البيانات
       await FirebaseFirestore.instance.collection('orders').add({
         'userId': user.uid,
         'totalPrice': (subtotal + deliveryFee),
@@ -80,44 +134,56 @@ class _CartScreenState extends State<CartScreen> {
           'cafeteriaName': item['cafeteriaName'] ?? "",
           'extras': item['customExtras'] ?? [],
           'removals': item['customRemovals'] ?? [],
+          'size': item['size'],
         }).toList(),
         'status': 'Pending',
-        'location': _selectedBuilding,
-        'userPhone': _phoneController.text,
-        'orderNote': _noteController.text.trim(), // إضافة الملاحظة هنا
+        'deliveryBuilding': _selectedBuilding,
+        'phone': "+962${_phoneController.text.trim()}",
+        'dietaryNotes': _noteController.text.trim().isEmpty ? "None" : _noteController.text.trim(),
         'orderDate': FieldValue.serverTimestamp(),
         'runnerId': '',
       });
 
-      if (mounted) Navigator.pop(context);
+      // 5. إرسال الإشعار التلقائي بعد نجاح إضافة الطلب
+      await sendNotification(
+        userId: user.uid,
+        title: "Order Placed! 🍔",
+        body: "We received your order and it's being processed.",
+      );
 
-      CartManager.selectedItemsNotifier.value = [];
+      if (mounted) Navigator.pop(context); // إغلاق الـ Loading
+
+      CartManager.selectedItemsNotifier.value = []; // تصفير السلة
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Order Placed Successfully! 🎉"), backgroundColor: Colors.green),
-        );
-        Navigator.pop(context);
+        _showMsg("Order Placed Successfully! 🎉", Colors.green);
+        Navigator.pop(context); // العودة للشاشة السابقة
       }
     } catch (e) {
       if (mounted) Navigator.pop(context);
-      debugPrint("Error placing order: $e");
+      _showMsg("Error: $e", Colors.red);
     }
+  }
+
+  void _showMsg(String msg, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), backgroundColor: color));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        title: const Text("My Cart", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black),
-          onPressed: () => Navigator.pop(context),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+
+      // 🔵 استدعاء القالب الموحد - بساطة واختصار
+      appBar: CustomAppBar(
+        title:  Text(
+          "My Cart",
+          style: TextStyle(
+            color: Theme.of(context).primaryColor,
+            fontWeight: FontWeight.bold,
+          ),
         ),
+        showBackButton: true, // يظهر سهم الرجوع الأزرق تلقائياً
       ),
       body: Column(
         children: [
@@ -129,15 +195,15 @@ class _CartScreenState extends State<CartScreen> {
               children: [
                 ...cartItems.asMap().entries.map((entry) => _buildCartItem(entry.key)).toList(),
                 const SizedBox(height: 25),
-                const Text("Delivery Information", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text("Delivery Information", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Theme.of(context).textTheme.titleLarge?.color)),
                 const SizedBox(height: 15),
                 _buildDropdownField(),
                 const SizedBox(height: 15),
                 _buildPhoneField(),
                 const SizedBox(height: 25),
-                const Text("Order Notes", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                 Text("Order Notes", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Theme.of(context).textTheme.titleLarge?.color)),
                 const SizedBox(height: 15),
-                _buildNoteField(), // حقل الملاحظات
+                _buildNoteField(),
                 const SizedBox(height: 30),
               ],
             ),
@@ -156,9 +222,9 @@ class _CartScreenState extends State<CartScreen> {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
+      padding:  EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(15),
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
       ),
@@ -181,38 +247,20 @@ class _CartScreenState extends State<CartScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  item['itemName'] ?? item['name'],
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                Text(
-                  item['cafeteriaName'] ?? "Cafeteria",
-                  style: TextStyle(color: Colors.blue[700], fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                if (extras.isNotEmpty)
-                  Text("Extras: ${extras.map((e) => e['name']).join(', ')}",
-                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                if (removals.isNotEmpty)
-                  Text("Without: ${removals.join(', ')}",
-                      style: const TextStyle(fontSize: 11, color: Colors.redAccent)),
+                Text(item['itemName'] ?? item['name'], style:  TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Theme.of(context).textTheme.bodyLarge?.color)),
+                Text(item['cafeteriaName'] ?? "Cafeteria", style: TextStyle(color: Colors.blue[700], fontSize: 12, fontWeight: FontWeight.w600)),
+                if (extras.isNotEmpty) Text("Extras: ${extras.map((e) => e['name']).join(', ')}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                if (removals.isNotEmpty) Text("Without: ${removals.join(', ')}", style: const TextStyle(fontSize: 11, color: Colors.redAccent)),
                 const SizedBox(height: 5),
-                Text("${displayPrice.toStringAsFixed(2)} JD",
-                    style: const TextStyle(color: Color(0xFF4A90E2), fontWeight: FontWeight.bold)),
+                Text("${displayPrice.toStringAsFixed(2)} JD", style:  TextStyle(color: Theme.of(context).primaryColor, fontWeight: FontWeight.bold)),
               ],
             ),
           ),
           Row(
             children: [
-              IconButton(
-                icon: const Icon(Icons.remove_circle_outline, color: Colors.red, size: 24),
-                onPressed: () => setState(() => CartManager.removeFromCart(index)),
-              ),
-              Text("${item['quantity']}",
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              IconButton(
-                icon: const Icon(Icons.add_circle_outline, color: Colors.green, size: 24),
-                onPressed: () => setState(() => CartManager.incrementQuantity(index)),
-              ),
+              IconButton(icon: const Icon(Icons.remove_circle_outline, color: Colors.red, size: 24), onPressed: () => setState(() => CartManager.removeFromCart(index))),
+              Text("${item['quantity']}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              IconButton(icon: const Icon(Icons.add_circle_outline, color: Colors.green, size: 24), onPressed: () => setState(() => CartManager.incrementQuantity(index))),
             ],
           ),
         ],
@@ -221,30 +269,18 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Widget _buildPlaceholder() {
-    return Container(
-      width: 70,
-      height: 70,
-      color: Colors.blue[50],
-      child: const Icon(Icons.restaurant, color: Color(0xFF343485)),
-    );
+    return Container(width: 70, height: 70, color: Colors.blue[50], child:  Icon(Icons.restaurant, color: Theme.of(context).primaryColor));
   }
 
   Widget _buildDropdownField() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
-      ),
+      decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(15), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)]),
       child: DropdownButtonFormField<String>(
         value: _selectedBuilding,
-        decoration: const InputDecoration(
-          border: InputBorder.none,
-          icon: Icon(Icons.location_city, color: Color(0xFF343485)),
-        ),
+        decoration: const InputDecoration(border: InputBorder.none, icon: Icon(Icons.location_city, color: Color(0xFF343485))),
         hint: const Text("Select Delivery Building"),
-        items: _uniBuildings.map((building) => DropdownMenuItem(value: building, child: Text(building))).toList(),
+        items: _uniBuildings.map((building) => DropdownMenuItem(value: building, child: Text(building, style: const TextStyle(fontSize: 14)))).toList(),
         onChanged: (val) => setState(() => _selectedBuilding = val),
       ),
     );
@@ -253,41 +289,36 @@ class _CartScreenState extends State<CartScreen> {
   Widget _buildPhoneField() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
-      ),
+      decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(15), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)]),
       child: TextField(
         controller: _phoneController,
         keyboardType: TextInputType.phone,
-        decoration: const InputDecoration(
-          hintText: "Enter your phone number",
+        maxLength: 9,
+        decoration: InputDecoration(
+          hintText: "7X XXX XXXX",
+          counterText: "",
           border: InputBorder.none,
-          icon: Icon(Icons.phone, color: Color(0xFF343485)),
+          prefixIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(" 🇯🇴 +962 ", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              Container(width: 1, height: 20, color: Colors.grey[300]),
+              const SizedBox(width: 10),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  // ويدجت حقل الملاحظات الجديد
   Widget _buildNoteField() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
-      ),
+      decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(15), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)]),
       child: TextField(
         controller: _noteController,
-        maxLines: 3, // يسمح بكتابة ملاحظات طويلة
-        decoration: const InputDecoration(
-          hintText: "Any special instructions or notes?",
-          hintStyle: TextStyle(fontSize: 14, color: Colors.grey),
-          border: InputBorder.none,
-          icon: Icon(Icons.note_alt_outlined, color: Color(0xFF343485)),
-        ),
+        maxLines: 3,
+        decoration:  InputDecoration(hintText: "Any special instructions or notes?", hintStyle: TextStyle(fontSize: 14, color: Colors.grey), border: InputBorder.none, icon: Icon(Icons.note_alt_outlined, color: Theme.of(context).primaryColor)),
       ),
     );
   }
@@ -295,10 +326,10 @@ class _CartScreenState extends State<CartScreen> {
   Widget _buildOrderSummary() {
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 20)],
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor, // بدلاً من Colors.white
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 20)],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -313,12 +344,8 @@ class _CartScreenState extends State<CartScreen> {
             height: 55,
             child: ElevatedButton(
               onPressed: placeOrder,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF343485),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-              ),
-              child: const Text("Confirm Order",
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+              style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+              child: const Text("Confirm Order", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
             ),
           ),
         ],
@@ -332,8 +359,16 @@ class _CartScreenState extends State<CartScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(fontWeight: isTotal ? FontWeight.bold : FontWeight.normal, fontSize: isTotal ? 16 : 14)),
-          Text(value, style: TextStyle(fontWeight: FontWeight.bold, color: isTotal ? const Color(0xFF343485) : Colors.black, fontSize: isTotal ? 18 : 14)),
+          Text(label, style: TextStyle(
+              fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
+              fontSize: isTotal ? 16 : 14,
+              color: Theme.of(context).textTheme.bodyMedium?.color // لضمان ظهور النص
+          )),
+          Text(value, style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: isTotal ? Theme.of(context).primaryColor : Theme.of(context).textTheme.bodyLarge?.color,
+              fontSize: isTotal ? 18 : 14
+          )),
         ],
       ),
     );
@@ -344,9 +379,9 @@ class _CartScreenState extends State<CartScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.shopping_cart_outlined, size: 80, color: Colors.grey[300]),
+          Icon(Icons.shopping_cart_outlined, size: 80, color: Theme.of(context).hintColor),
           const SizedBox(height: 10),
-          const Text("Your cart is empty", style: TextStyle(color: Colors.grey, fontSize: 18)),
+           Text("Your cart is empty", style: TextStyle(color: Theme.of(context).hintColor, fontSize: 18)),
         ],
       ),
     );

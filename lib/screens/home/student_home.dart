@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-
-// الاستدعاءات
 import '../cafeterias/meals_screen.dart';
 import '../order/cart_screen.dart';
 import '../order/orders_screen.dart';
 import '../profile/profile_screen.dart';
 import 'search_home_screen.dart';
 import '../order/cart_data.dart';
+import '../../widgets/dynamic_banner.dart';
+import 'CategoryMealsScreen.dart';
+import '../../widgets/custom_app_bar.dart';
+import '../../utils/app_themes.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({super.key});
@@ -19,31 +21,43 @@ class StudentHomeScreen extends StatefulWidget {
 
 class _StudentHomeScreenState extends State<StudentHomeScreen> {
   String selectedType = "Cafeterias";
-  int _selectedIndex = 0;
+
+  final Map<String, String> categoryImages = {
+    'Sandwiches': 'lib/Images/Assets/sandwiches5.jpg',
+    'Hot Drinks': 'lib/Images/Assets/hotdrink.jpg',
+    'Cold Drink': 'lib/Images/Assets/colddrink.jpg',
+    'Juices': 'lib/Images/Assets/juice.jpg',
+    'Snack': 'lib/Images/Assets/snack1.jpg',
+  };
 
   @override
   Widget build(BuildContext context) {
+    final Color scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
+      backgroundColor: scaffoldBg,
+
+      // 🔵 استبدال الـ AppBar القديم بالقالب الموحد مع تمرير الترحيب والسلة
+      appBar: CustomAppBar(
+        showBackButton: false, // لأنها شاشة رئيسية
+        centerTitle: false,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text("Deliver to", style: TextStyle(color: Colors.grey[500], fontSize: 12)),
-            Row(
-              mainAxisSize: MainAxisSize.min, // لضمان عدم خروج النص عن التايتل
-              children: [
-                const Flexible( // يمنع خروج النص الطويل عن حدود الشاشة في الـ AppBar
-                  child: Text(
-                    "Engineering Building A",
-                    style: TextStyle(color: Colors.black, fontSize: 15, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Icon(Icons.keyboard_arrow_down, color: Colors.blue[700], size: 18),
-              ],
+            const Text(
+              "Hello, Student! 👋",
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF343485), // غيرنا اللون للكحلي الموحد
+              ),
+            ),
+            Text(
+              "What would you like to eat today?",
+              style: TextStyle(
+                fontSize: 14,
+                color: Colors.grey[700], // لون أغمق قليلاً ليناسب الخلفية الزرقاء
+              ),
             ),
           ],
         ),
@@ -52,7 +66,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           const SizedBox(width: 10),
         ],
       ),
-      bottomNavigationBar: _buildModernBottomNav(),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
         child: Column(
@@ -60,12 +73,13 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             _buildModernSearchBar(),
             _buildCategoryToggles(),
             _buildPromotionCard(),
-
+            const SizedBox(height: 10),
+            _buildTopCategories(), // الجزئية المضافة بناءً على طلبك
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Align(
-                alignment: Alignment.centerLeft, // محاذاة لليسار
-                child: Text("Nearby $selectedType",
+                alignment: Alignment.centerLeft,
+                child: Text("$selectedType",
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               ),
             ),
@@ -77,30 +91,182 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
-  Widget _buildPromotionCard() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('orders')
-          .where('userId', isEqualTo: FirebaseAuth.instance.currentUser?.uid ?? "")
-          .where('status', isEqualTo: 'Delivered')
-          .orderBy('orderDate', descending: true)
-          .limit(1)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return _buildDefaultPromotionCard();
-        }
+  // ميثود التوب كاتيغوريز الموحدة والمحدثة
+  Widget _buildTopCategories() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Text("Quick Access",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        ),
+        SizedBox(
+          height: 120,
+          child: StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collectionGroup('menu').snapshots(),
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
 
-        var lastOrderData = snapshot.data!.docs.first.data() as Map<String, dynamic>;
-        var itemsList = lastOrderData['items'] as List<dynamic>? ?? [];
+              // تجميع الكاتيجوريز الموجودة في الداتابيز والتي نطابقها يدوياً
+              Set<String> uniqueCategories = {};
+              for (var doc in snapshot.data!.docs) {
+                var data = doc.data() as Map<String, dynamic>;
+                String? cat = data['category']?.toString().trim();
 
-        if (itemsList.isEmpty) return _buildDefaultPromotionCard();
+                if (cat != null) {
+                  // التحقق من وجود الاسم في الخريطة (مع مراعاة حالة الأحرف)
+                  if (categoryImages.keys.any((key) => key.toLowerCase() == cat.toLowerCase())) {
+                    // نضيف الاسم كما هو موجود في المفاتيح (Keys) لضمان جلب الصورة صح
+                    uniqueCategories.add(categoryImages.keys.firstWhere((k) => k.toLowerCase() == cat.toLowerCase()));
+                  }
+                }
+              }
 
-        var lastMeal = itemsList[0] as Map<String, dynamic>;
-        lastMeal['cafeteriaName'] = lastOrderData['cafeteriaName'] ?? "";
-        return _buildReorderCard(lastMeal);
-      },
+              List<String> categoriesList = uniqueCategories.toList();
+              if (categoriesList.isEmpty) return const SizedBox.shrink();
+
+              return ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(left: 16),
+                itemCount: categoriesList.length,
+                itemBuilder: (context, index) {
+                  String catName = categoriesList[index];
+                  return GestureDetector(
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => CategoryMealsScreen(categoryName: catName),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 20),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 75,
+                            height: 75,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                              boxShadow: [
+                                BoxShadow(
+                                    color: Colors.black.withOpacity(0.08),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 5) // دفع الظل للأسفل قليلاً
+                                )
+                              ],
+                            ),
+                            child: ClipOval(
+                              child: Image.asset(
+                                categoryImages[catName]!,
+                                // BoxFit.cover هو السر لجعل الصورة تملأ الدائرة بالكامل
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) =>
+                                const Icon(Icons.fastfood, color: Colors.grey),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(catName,
+                              style:  TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Theme.of(context).textTheme.bodyMedium?.color,)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
     );
+  }
+
+  // أضيفي هذا المتغير في أعلى الكلاس (State) ليكون متحكماً في الحالة
+  bool _showIntro = true;
+  double _dragOffset = 0.0;
+
+  @override
+  void initState() {
+    super.initState();
+    // مؤقت يغير الحالة بعد 3 ثوانٍ من فتح الشاشة
+    Future.delayed(const Duration(seconds: 10), () {
+      if (mounted) {
+        setState(() {
+          _showIntro = false;
+        });
+      }
+    });
+  }
+
+  Widget _buildPromotionCard() {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragEnd: (details) {
+        // إذا سحب لفوق (سرعة سالبة) أو لتحت (سرعة موجبة) رح يبدل
+        if (details.primaryVelocity!.abs() > 50) {
+          setState(() {
+            _showIntro = !_showIntro;
+          });
+        }
+      },
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 500),
+        transitionBuilder: (Widget child, Animation<double> animation) {
+          return FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                  begin: const Offset(0, 0.05),
+                  end: Offset.zero
+              ).animate(animation),
+              child: child,
+            ),
+          );
+        },
+        child: _showIntro ? _buildAppIntroCard() : _buildMainPromotionLogic(),
+      ),
+    );
+  }
+
+  Widget _buildAppIntroCard() {
+    return const DynamicBanner(
+      key: ValueKey(1),
+      isPromotion: true,
+      customTitle: "Uni-Delivery ",
+      customSubtitle: "Your campus hub! Order from the cafeteria, suggest meals, or join our delivery team...",
+      customImagePath: "lib/Images/Assets/Logo.jpg",
+    );
+  }
+
+  Widget _buildMainPromotionLogic() {
+    return const DynamicBanner(
+      key: ValueKey(2),
+      isPromotion: true, // هذه صحيحة عندك
+    );
+  }
+// ميثود داخلية لتوزيع المحتوى داخل الحاوية الموحدة
+  Widget _buildPromotionContent(AsyncSnapshot<QuerySnapshot> snapshot) {
+    if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+      return _buildDefaultPromotionCard(); // تأكدي أن هذه الميثود ترجع Column أو Row فقط بدون Container خارجي
+    }
+
+    var lastOrderData = snapshot.data!.docs.first.data() as Map<String, dynamic>;
+    var itemsList = lastOrderData['items'] as List<dynamic>? ?? [];
+
+    if (itemsList.isEmpty) return _buildDefaultPromotionCard();
+
+    var lastMeal = itemsList[0] as Map<String, dynamic>;
+    lastMeal['cafeteriaName'] = lastOrderData['cafeteriaName'] ?? "";
+    return _buildReorderCard(lastMeal); // تأكدي أن هذه الميثود ترجع محتوى فقط بدون Container خارجي
   }
 
   Widget _buildReorderCard(Map<String, dynamic> meal) {
@@ -108,7 +274,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF000047), Color(0xFF4A90E2)]),
+        // هذا التعديل ممتاز
+        gradient: LinearGradient(colors: [Theme.of(context).primaryColor, Theme.of(context).primaryColor.withOpacity(0.7)]),
         borderRadius: BorderRadius.circular(15),
       ),
       child: Row(
@@ -117,7 +284,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             borderRadius: BorderRadius.circular(10),
             child: (meal['image'] != null && meal['image'] != "")
                 ? Image.network(meal['image'], width: 50, height: 50, fit: BoxFit.cover)
-                : const Icon(Icons.fastfood, color: Colors.white, size: 40),
+                :  Icon(Icons.fastfood, color: Theme.of(context).cardColor, size: 40),
           ),
           const SizedBox(width: 15),
           Expanded(
@@ -156,8 +323,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
               }
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xFF000047),
+              backgroundColor: Theme.of(context).cardColor,
+              foregroundColor: Theme.of(context).primaryColor,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             child: const Text("Re-order"),
@@ -167,16 +334,15 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
-  // تعديل الديالوج للإنجليزية والمحاذاة لليسار
   void _showNewCartDialog(Map<String, dynamic> newItem) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text("New Cart?", textAlign: TextAlign.left), // لليسار
+        title: const Text("New Cart?", textAlign: TextAlign.left),
         content: const Text(
           "You have items from another restaurant in your cart. Would you like to clear the cart and start a new order for this restaurant?",
-          textAlign: TextAlign.left, // لليسار
+          textAlign: TextAlign.left,
         ),
         actions: [
           TextButton(
@@ -184,7 +350,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF343485)),
+            style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor),
             onPressed: () {
               CartManager.clearCart();
               CartManager.addToCart(newItem);
@@ -203,7 +369,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("Added $name to cart!"),
-        backgroundColor: const Color(0xFF343485),
+        backgroundColor: Theme.of(context).primaryColor,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 1),
       ),
@@ -211,43 +377,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   }
 
   Widget _buildDefaultPromotionCard() {
-    return Container(
-      margin: const EdgeInsets.all(16),
-      height: 100,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF000047), Color(0xFF4A90E2)]),
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: const Center(
-        child: ListTile(
-          leading: CircleAvatar(backgroundColor: Colors.white24, child: Icon(Icons.local_offer, color: Colors.white)),
-          title: Text("First Order Discount!", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          subtitle: Text("Get 20% OFF on your first order", style: TextStyle(color: Colors.white70)),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildModernBottomNav() {
-    return BottomNavigationBar(
-      currentIndex: _selectedIndex,
-      onTap: (index) {
-        setState(() => _selectedIndex = index);
-        if (index == 1) {
-          Navigator.push(context, MaterialPageRoute(builder: (context) => const OrdersScreen()));
-        } else if (index == 2) {
-          Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
-        }
-      },
-      backgroundColor: Colors.white,
-      type: BottomNavigationBarType.fixed,
-      selectedItemColor: Colors.blue,
-      unselectedItemColor: Colors.grey,
-      items: const [
-        BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: "Home"),
-        BottomNavigationBarItem(icon: Icon(Icons.receipt_long_rounded), label: "Orders"),
-        BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
-      ],
+    return const DynamicBanner(
+      isPromotion: true, // تأكدي أنها true هنا أيضاً
     );
   }
 
@@ -259,16 +390,15 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         child: Container(
           height: 50,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(15),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 15)],
+            boxShadow: [BoxShadow(color: Theme.of(context).primaryColor.withOpacity(0.05), blurRadius: 15)],
           ),
-          child: const Row(
+          child:  Row(
             children: [
               SizedBox(width: 15),
-              Icon(Icons.search, color: Colors.blue),
+              Icon(Icons.search, color: Theme.of(context).primaryColor),
               SizedBox(width: 10),
-              // استخدام Flexible لمنع الخطأ إذا كان النص طويلاً
               Flexible(
                 child: Text(
                   "Search for meals or cafeteria",
@@ -286,7 +416,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   Widget _buildCategoryToggles() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-      child: SingleChildScrollView( // يسمح بالتمرير إذا كان حجم الأزرار أكبر من الشاشة
+      child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
@@ -306,12 +436,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.blue : Colors.white,
+          color: isSelected ? Theme.of(context).primaryColor : Theme.of(context).cardColor,
           borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: isSelected ? Colors.blue : Colors.grey[200]!),
+          border: Border.all(color: isSelected ? Theme.of(context).primaryColor : Theme.of(context).dividerColor.withOpacity(0.1)),
         ),
         child: Text(title, style: TextStyle(
-            color: isSelected ? Colors.white : Colors.grey[700],
+            color: isSelected ? Colors.white : Colors.grey[600],
             fontWeight: FontWeight.bold
         )),
       ),
@@ -358,9 +488,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         margin: const EdgeInsets.only(bottom: 15),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+            color: Theme.of(context).cardColor,
           borderRadius: BorderRadius.circular(15),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)],
+          boxShadow: [BoxShadow(color: Theme.of(context).primaryColor.withOpacity(0.05), blurRadius: 10)],
         ),
         child: Row(
           children: [
@@ -368,19 +498,19 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
               borderRadius: BorderRadius.circular(12),
               child: (data['image'] != null && data['image'] != "")
                   ? Image.network(data['image'].toString(), width: 70, height: 70, fit: BoxFit.cover)
-                  : Container(width: 70, height: 70, color: Colors.blue[50], child: const Icon(Icons.restaurant, color: Colors.blue)),
+                  : Container(width: 70, height: 70, color: Theme.of(context).primaryColor.withOpacity(0.1), child: Icon(Icons.restaurant, color:Theme.of(context).primaryColor)),
             ),
             const SizedBox(width: 15),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(data['name'] ?? "Unnamed", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  Text(data['location'] ?? "Campus", style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+                  Text(data['name'] ?? "Unnamed", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Theme.of(context).textTheme.bodyLarge?.color)),
+                  Text(data['location'] ?? "Campus", style: TextStyle(color: Theme.of(context).textTheme.bodySmall?.color, fontSize: 12)),
                   const SizedBox(height: 5),
-                  const Row(
+                   Row(
                     children: [
-                      Icon(Icons.star, color: Colors.orange, size: 14),
+                      Icon(Icons.arrow_forward_ios, size: 14, color: Theme.of(context).primaryColor.withOpacity(0.3)),
                       Text(" 4.5", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                       SizedBox(width: 10),
                       Icon(Icons.access_time, color: Colors.grey, size: 14),
@@ -390,7 +520,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey[300]),
+            Icon(Icons.arrow_forward_ios, size: 14, color: Theme.of(context).primaryColor.withOpacity(0.3)),
           ],
         ),
       ),
@@ -404,20 +534,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         IconButton(
           onPressed: () {
             if (isCart) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const CartScreen()),
-              );
+              Navigator.push(context, MaterialPageRoute(builder: (context) => const CartScreen()));
             }
           },
-          icon: Icon(icon, color: Colors.black),
+          icon: Icon(icon, color: Theme.of(context).iconTheme.color),
         ),
         if (isCart)
           ValueListenableBuilder<List<Map<String, dynamic>>>(
             valueListenable: CartManager.selectedItemsNotifier,
             builder: (context, items, child) {
               if (items.isEmpty) return const SizedBox.shrink();
-
               return Positioned(
                 right: 8,
                 top: 12,
@@ -426,11 +552,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                   backgroundColor: Colors.red,
                   child: Text(
                     items.length.toString(),
-                    style: const TextStyle(
-                      fontSize: 9,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: const TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
                   ),
                 ),
               );

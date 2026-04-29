@@ -20,15 +20,13 @@ class RunnerHomeScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.red),
-            onPressed: () async {
-              await FirebaseAuth.instance.signOut();
-              // هذا السطر يمسح كل سجل الصفحات ويفتح شاشة البداية (Login/Register)
-              // استبدلي 'LoginScreen' باسم كلاس شاشة تسجيل الدخول عندك
-              Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                      (route) => false
-              );
-            },
+        onPressed: () async {
+          await FirebaseAuth.instance.signOut();
+          // العودة لشاشة البداية (الـ AuthGate سيحول المستخدم تلقائياً للّوجن لأنه لم يعد هناك مستخدم)
+          if (context.mounted) {
+            Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
+          }
+        },
           ),
         ],
       ),

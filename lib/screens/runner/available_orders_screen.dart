@@ -15,7 +15,6 @@ class AvailableOrdersScreen extends StatelessWidget {
         'status': 'Accepted', // تحديث الحالة
         'runnerId': runnerId, // ربط الطلب بالمندوب الحالي
       });
-
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Order Accepted! Check your Active Deliveries")),
       );

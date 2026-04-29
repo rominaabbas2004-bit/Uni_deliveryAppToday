@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../cafeterias/meals_screen.dart';
+import '../../widgets/custom_app_bar.dart';
+import '../../utils/app_themes.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -10,23 +12,20 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  String searchQuery = ""; // النص الذي يبحث عنه المستخدم
+  String searchQuery = "";
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+
+      // 1️⃣ استخدام الكستم أب بار الموحد
+      appBar: CustomAppBar(
+        showBackButton: true,
         title: Container(
           height: 45,
           decoration: BoxDecoration(
-            color: Colors.grey[100],
+            color: Colors.white, // أبيض ليبرز فوق الأزرق الفاتح
             borderRadius: BorderRadius.circular(15),
           ),
           child: TextField(
@@ -39,27 +38,40 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
             onChanged: (value) {
               setState(() {
-                searchQuery = value.toLowerCase(); // تحديث البحث مع كل حرف
+                searchQuery = value.toLowerCase();
               });
             },
           ),
         ),
       ),
+
       body: searchQuery.isEmpty
-          ? _buildInitialView() // عرض واجهة "ابدأ البحث" إذا كان الحقل فارغاً
-          : _buildSearchResults(), // عرض النتائج من Firestore
+          ? _buildInitialView()
+          : _buildSearchResults(),
     );
   }
 
   Widget _buildSearchResults() {
     return StreamBuilder<QuerySnapshot>(
+      // تأكدي أن اسم الكولكشن في فايربيز هو 'cafeterias' تماماً
       stream: FirebaseFirestore.instance.collection('cafeterias').snapshots(),
       builder: (context, snapshot) {
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) {
+          return const Center(child: Text("Something went wrong"));
+        }
 
-        // فلترة النتائج بناءً على الاسم
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return const Center(child: Text("No cafeterias available."));
+        }
+
+        // فلترة النتائج بناءً على الاسم الموجود في الفايربيز
         var results = snapshot.data!.docs.where((doc) {
-          String name = doc['name'].toString().toLowerCase();
+          // تأكدي أن الحقل في فايربيز اسمه 'name' وليس 'Name'
+          String name = (doc.data() as Map<String, dynamic>)['name']?.toString().toLowerCase() ?? "";
           return name.contains(searchQuery);
         }).toList();
 
@@ -70,19 +82,41 @@ class _SearchScreenState extends State<SearchScreen> {
         return ListView.builder(
           itemCount: results.length,
           itemBuilder: (context, index) {
-            var data = results[index].data() as Map<String, dynamic>;
+            var doc = results[index];
+            var data = doc.data() as Map<String, dynamic>;
+
             return ListTile(
-              leading: const Icon(Icons.restaurant, color: Colors.blue),
-              title: Text(data['name']),
-              subtitle: Text(data['location'] ?? ""),
+              leading: Container(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: data['image'] != null && data['image'] != ""
+                      ? Image.network(
+                    data['image'],
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        Icon(Icons.restaurant, color: Theme.of(context).primaryColor),
+                  )
+                      : Icon(Icons.restaurant, color: Theme.of(context).primaryColor),
+                ),
+              ),
+              title: Text(data['name'] ?? "Unknown", style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(
+                data['location'] ?? "No location",
+                style: TextStyle(color: Colors.grey[600], fontSize: 12),
+              ),
               onTap: () {
-                // الانتقال لصفحة الوجبات عند الضغط على النتيجة
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (context) => MealsScreen(
-                      cafeteriaId: results[index].id,
-                      cafeteriaName: data['name'],
+                      cafeteriaId: doc.id,
+                      cafeteriaName: data['name'] ?? "Cafeteria",
                     ),
                   ),
                 );
@@ -95,8 +129,15 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildInitialView() {
-    return const Center(
-      child: Text("Type something to search...", style: TextStyle(color: Colors.grey)),
+    return  Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.search_rounded, size: 80, color: Theme.of(context).primaryColor.withOpacity(0.2)),
+          const SizedBox(height: 10),
+          const Text("Type something to search...", style: TextStyle(color: Colors.grey)),
+        ],
+      ),
     );
   }
 }
